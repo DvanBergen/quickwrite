@@ -16,7 +16,8 @@ use quickwrite::platform::{
     SelectionSource, build_captured_text, is_terminal_app_id, parse_window_id_for_app_id,
 };
 use quickwrite::providers::{
-    HybridRewriteRouter, ProviderError, RewriteProvider, parse_gemini_model_list,
+    HybridRewriteRouter, ProviderError, RewriteProvider, clean_ocr_output, encode_base64,
+    parse_gemini_model_list,
 };
 
 struct MockProvider {
@@ -404,4 +405,27 @@ fn niri_windows_parser_extracts_existing_quickwrite_window_id() {
     assert_eq!(parse_window_id_for_app_id(niri_windows_json, "quickwrite"), Some(42));
     assert_eq!(parse_window_id_for_app_id(niri_windows_json, "QUICKWRITE"), Some(42));
     assert_eq!(parse_window_id_for_app_id(niri_windows_json, "missing-app"), None);
+}
+
+#[test]
+fn base64_encoder_matches_rfc4648_vectors() {
+    assert_eq!(encode_base64(b""), "");
+    assert_eq!(encode_base64(b"f"), "Zg==");
+    assert_eq!(encode_base64(b"fo"), "Zm8=");
+    assert_eq!(encode_base64(b"foo"), "Zm9v");
+    assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
+    assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+}
+
+#[test]
+fn ocr_output_cleaner_strips_markdown_fences_and_preserves_inner_lines() {
+    let fenced = "```text\nERROR: line 1\n  at: object.cpp:1644\n```";
+    assert_eq!(
+        clean_ocr_output(fenced),
+        "ERROR: line 1\n  at: object.cpp:1644"
+    );
+    assert_eq!(
+        clean_ocr_output("  plain error 404  \n"),
+        "plain error 404"
+    );
 }

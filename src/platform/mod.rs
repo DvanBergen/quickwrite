@@ -1,4 +1,5 @@
 pub mod niri;
+pub mod ocr_capture;
 pub mod paste_injector;
 pub mod single_instance;
 
@@ -13,6 +14,7 @@ pub use niri::{
     TargetWindowContext, detect_target_paste_shortcut, focus_existing_window_by_app_id,
     is_terminal_app_id, parse_window_id_for_app_id,
 };
+pub use ocr_capture::{capture_screen_region_png, send_desktop_notification};
 pub use paste_injector::{
     PasteBackendKind, PasteInjector, PasteShortcut, PendingPasteAction, execute_pending_paste,
 };
@@ -57,6 +59,8 @@ pub enum PlatformError {
     ClipboardReadFailed(String),
     #[error("Paste injection failed: {0}")]
     PasteInjectionFailed(String),
+    #[error("Screenshot capture failed: {0}")]
+    ScreenshotFailed(String),
 }
 
 /// Builds a dual-buffer `CapturedText` from optional Primary Selection and Clipboard strings.

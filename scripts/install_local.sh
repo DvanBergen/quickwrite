@@ -65,6 +65,7 @@ window-rule {{
 
 binds {{
     Mod+Alt+W hotkey-overlay-title="QuickWrite AI Rewrite" {{ spawn "{bin_path}"; }}
+    Mod+Alt+O hotkey-overlay-title="QuickWrite Screenshot OCR" {{ spawn "{bin_path}" "--ocr"; }}
 }}
 {end_marker}"""
 

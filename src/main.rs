@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -10,10 +11,12 @@ use tracing_subscriber::EnvFilter;
 use quickwrite::config::{AppSettings, AppTheme, SettingsStore};
 use quickwrite::models::RewriteAction;
 use quickwrite::platform::{
-    PendingPasteAction, SelectionSource, SingleInstanceGuard, build_captured_text,
-    capture_initial_selection, detect_target_paste_shortcut, execute_pending_paste,
-    focus_existing_window_by_app_id, PasteInjector,
+    PasteInjector, PendingPasteAction, SelectionSource, SingleInstanceGuard, build_captured_text,
+    capture_initial_selection, capture_screen_region_png, detect_target_paste_shortcut,
+    execute_pending_paste, focus_existing_window_by_app_id, send_desktop_notification,
+    write_clipboard,
 };
+use quickwrite::providers::extract_text_from_png_hybrid;
 use quickwrite::ui::{AppLaunchOptions, QuickWriteApp, initialize_fonts_and_theme};
 
 const WINDOW_TITLE: &str = "QuickWrite";
@@ -31,6 +34,8 @@ struct CliArguments {
     initial_preset: Option<RewriteAction>,
     show_diff: bool,
     open_settings: bool,
+    ocr_region: bool,
+    ocr_file: Option<PathBuf>,
     screenshot_out: Option<PathBuf>,
 }
 
@@ -53,6 +58,8 @@ fn parse_cli_arguments() -> Result<CliArguments, String> {
         initial_preset: None,
         show_diff: false,
         open_settings: false,
+        ocr_region: false,
+        ocr_file: None,
         screenshot_out: None,
     };
 
@@ -61,6 +68,10 @@ fn parse_cli_arguments() -> Result<CliArguments, String> {
             "--help" | "-h" => return Err(usage_text()),
             "--show-diff" => parsed.show_diff = true,
             "--open-settings" => parsed.open_settings = true,
+            "--ocr" => parsed.ocr_region = true,
+            "--ocr-file" => {
+                parsed.ocr_file = Some(PathBuf::from(take_flag_value(&mut args, "--ocr-file")?));
+            }
             "--demo-text" => parsed.demo_text = Some(take_flag_value(&mut args, "--demo-text")?),
             "--demo-clipboard" => {
                 parsed.demo_clipboard = Some(take_flag_value(&mut args, "--demo-clipboard")?)
@@ -99,6 +110,8 @@ fn take_flag_value(args: &mut impl Iterator<Item = String>, flag_name: &str) -> 
 
 fn usage_text() -> String {
     "Usage: quickwrite [OPTIONS]\n  \
+--ocr                                                Capture screen region and copy extracted text\n  \
+--ocr-file <PATH>                                    Extract text from PNG file and copy to clipboard\n  \
 --preset <rephrase|formal|extend|shorten|proofread>  Trigger preset immediately\n  \
 --theme <mocha|nature|hearth>                        Override active theme\n  \
 --demo-text <TEXT>                                   Pre-fill selection input\n  \
@@ -110,6 +123,68 @@ fn usage_text() -> String {
         .to_string()
 }
 
+fn run_ocr_mode(ocr_file_path: Option<&PathBuf>) -> ExitCode {
+    let settings = match SettingsStore::new_default() {
+        Ok(store) => store.load().unwrap_or_default(),
+        Err(_) => AppSettings::default(),
+    };
+
+    let png_bytes = match ocr_file_path {
+        Some(path) => match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(io_error) => {
+                let msg = format!("Cannot read OCR image {}: {io_error}", path.display());
+                error!("{msg}");
+                send_desktop_notification("QuickWrite OCR failed", &msg, true);
+                return ExitCode::FAILURE;
+            }
+        },
+        None => match capture_screen_region_png() {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(capture_error) => {
+                let msg = capture_error.to_string();
+                error!("{msg}");
+                send_desktop_notification("QuickWrite OCR failed", &msg, true);
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+
+    match extract_text_from_png_hybrid(&settings, &png_bytes) {
+        Ok(result) => {
+            if let Err(clipboard_error) = write_clipboard(&result.extracted_text) {
+                let msg = clipboard_error.to_string();
+                error!("{msg}");
+                send_desktop_notification("QuickWrite OCR failed", &msg, true);
+                return ExitCode::FAILURE;
+            }
+            let char_count = result.extracted_text.chars().count();
+            let line_count = result.extracted_text.lines().count();
+            let summary = if result.did_fallback_from_gemini {
+                format!(
+                    "Copied {char_count} chars ({line_count} lines) via {} fallback",
+                    result.backend.display_label()
+                )
+            } else {
+                format!(
+                    "Copied {char_count} chars ({line_count} lines) via {}",
+                    result.backend.display_label()
+                )
+            };
+            info!("{summary}");
+            send_desktop_notification("QuickWrite OCR copied to clipboard", &summary, false);
+            ExitCode::SUCCESS
+        }
+        Err(ocr_error) => {
+            let msg = ocr_error.to_string();
+            error!("{msg}");
+            send_desktop_notification("QuickWrite OCR failed", &msg, true);
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     initialize_tracing();
     let cli_args = match parse_cli_arguments() {
@@ -119,6 +194,10 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
     };
+
+    if cli_args.ocr_region || cli_args.ocr_file.is_some() {
+        return run_ocr_mode(cli_args.ocr_file.as_ref());
+    }
 
     let is_interactive = cli_args.screenshot_out.is_none();
     let single_instance_guard = if is_interactive {

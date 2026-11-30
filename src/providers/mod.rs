@@ -1,5 +1,6 @@
 pub mod gemini;
 pub mod hybrid;
+pub mod ocr;
 pub mod ollama;
 
 use std::time::Duration;
@@ -13,6 +14,10 @@ pub use gemini::{
     GeminiModelOption, GeminiProvider, fetch_gemini_models, parse_gemini_model_list,
 };
 pub use hybrid::HybridRewriteRouter;
+pub use ocr::{
+    OcrBackend, OcrOutput, clean_ocr_output, encode_base64, extract_text_from_png_hybrid,
+    extract_text_with_tesseract,
+};
 pub use ollama::{OllamaProvider, fetch_ollama_models};
 
 /// Maximum HTTP response body size accepted from any AI backend.

@@ -6,7 +6,8 @@ Fast floating AI text-rewriting overlay written in Rust (`egui` / `eframe`) for 
 
 ## Highlights
 
-- **Single-instance focus:** Pressing `Mod+Alt+W` focuses the open QuickWrite window via Niri IPC instead of spawning duplicates.
+- **Screenshot OCR to Clipboard (`Mod+Alt+O`):** Select any screen region (via `dms screenshot` or `slurp` + `grim`), extract verbatim text/code/numbers using Gemini Vision with automatic local Tesseract fallback, and place the text straight onto your Wayland clipboard for `Ctrl+V`.
+- **Single-instance focus (`Mod+Alt+W`):** Pressing `Mod+Alt+W` focuses the open QuickWrite window via Niri IPC instead of spawning duplicates.
 - **Selection + Clipboard switcher:** Captures both Wayland Primary Selection (`wl-paste --primary`) and regular clipboard (`Ctrl+C`) on launch so you can switch between them inside the `Original` card.
 - **Live model selector:** Queries your Gemini account's `/v1beta/models` endpoint (via `x-goog-api-key` header) and local Ollama (`/api/tags`), updating dropdowns in the footer bar and Settings.
 - **Offline Ollama fallback:** Routes to Gemini (`gemini-3.5-flash-lite` default) and automatically falls back to local Ollama (`gemma3:12b` default) when offline in `Hybrid` mode.

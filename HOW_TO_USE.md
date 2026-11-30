@@ -41,6 +41,14 @@ cd quickwrite
 
 ## Daily Workflow
 
+### Screenshot Text / OCR to Clipboard (`Mod+Alt+O`)
+
+1. Press `Mod+Alt+O` and drag a box over any text, error message, code, or numbers on screen.
+2. QuickWrite extracts the verbatim text via Gemini Vision (with automatic local Tesseract fallback when offline) and copies only the text to your Wayland clipboard.
+3. Press `Ctrl+V` anywhere to paste the extracted text.
+
+### Text Rewrite Overlay (`Mod+Alt+W`)
+
 1. **Select or copy text** in any application.
    - Highlighted text goes into the Wayland Primary Selection.
    - Text copied with `Ctrl+C` stays in your clipboard.

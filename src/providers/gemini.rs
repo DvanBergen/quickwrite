@@ -15,6 +15,9 @@ use crate::providers::{
 
 const GEMINI_API_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const GEMINI_GENERATION_TEMPERATURE: f32 = 0.35;
+const GEMINI_OCR_TEMPERATURE: f32 = 0.0;
+const GEMINI_OCR_SYSTEM_PROMPT: &str = "You are a precise OCR transcription engine. Transcribe ALL visible text, code, numbers, URLs, and punctuation from the image verbatim. Preserve exact line breaks, casing, and symbols. Return ONLY the extracted text without markdown fences or commentary.";
+const GEMINI_OCR_USER_PROMPT: &str = "Transcribe all text visible in this image verbatim.";
 const GEMINI_MODEL_LIST_PAGE_SIZE: usize = 200;
 const GEMINI_MODEL_LIST_TIMEOUT_MS: u64 = 4_000;
 const MAX_MODEL_LIST_RESPONSE_BYTES: u64 = 512 * 1024;
@@ -220,6 +223,55 @@ impl RewriteProvider for GeminiProvider {
     }
 }
 
+impl GeminiProvider {
+    /// Extracts verbatim text from a Base64-encoded PNG image using Gemini Vision.
+    pub fn extract_text_from_base64_png(
+        &self,
+        base64_png: &str,
+    ) -> Result<String, ProviderError> {
+        let endpoint_url = format!("{GEMINI_API_BASE_URL}/{}:generateContent", self.model_name);
+        let payload = GeminiOcrRequest {
+            system_instruction: GeminiSystemInstruction {
+                parts: [GeminiTextPart {
+                    text: GEMINI_OCR_SYSTEM_PROMPT,
+                }],
+            },
+            contents: [GeminiOcrContentTurn {
+                role: "user",
+                parts: (
+                    GeminiTextPart {
+                        text: GEMINI_OCR_USER_PROMPT,
+                    },
+                    GeminiInlineImagePart {
+                        inline_data: GeminiInlineData {
+                            mime_type: "image/png",
+                            data: base64_png,
+                        },
+                    },
+                ),
+            }],
+            generation_config: GeminiGenerationConfig {
+                temperature: GEMINI_OCR_TEMPERATURE,
+            },
+        };
+
+        let agent = build_http_agent(GEMINI_CONNECT_TIMEOUT_MS, GEMINI_TOTAL_TIMEOUT_MS);
+        let mut response = agent
+            .post(&endpoint_url)
+            .header("x-goog-api-key", &self.api_key)
+            .send_json(&payload)
+            .map_err(map_transport_error)?;
+
+        let status_code = response.status().as_u16();
+        let body_text = read_bounded_response_text(&mut response)?;
+        map_gemini_http_error(status_code, &body_text)?;
+
+        let parsed: GeminiGenerateResponse = serde_json::from_str(&body_text)
+            .map_err(|json_error| ProviderError::InvalidResponse(json_error.to_string()))?;
+        extract_candidate_text(&parsed)
+    }
+}
+
 fn is_valid_gemini_model(model_name: &str) -> bool {
     !model_name.is_empty()
         && !model_name.contains("..")
@@ -313,6 +365,31 @@ struct GeminiTextPartRef {
 #[derive(Serialize)]
 struct GeminiGenerationConfig {
     temperature: f32,
+}
+
+#[derive(Serialize)]
+struct GeminiOcrRequest<'payload> {
+    system_instruction: GeminiSystemInstruction<'payload>,
+    contents: [GeminiOcrContentTurn<'payload>; 1],
+    #[serde(rename = "generationConfig")]
+    generation_config: GeminiGenerationConfig,
+}
+
+#[derive(Serialize)]
+struct GeminiOcrContentTurn<'payload> {
+    role: &'static str,
+    parts: (GeminiTextPart<'payload>, GeminiInlineImagePart<'payload>),
+}
+
+#[derive(Serialize)]
+struct GeminiInlineImagePart<'payload> {
+    inline_data: GeminiInlineData<'payload>,
+}
+
+#[derive(Serialize)]
+struct GeminiInlineData<'payload> {
+    mime_type: &'static str,
+    data: &'payload str,
 }
 
 #[derive(Deserialize)]
